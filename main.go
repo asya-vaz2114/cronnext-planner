@@ -15,6 +15,7 @@ const usageText = `cronnext prints upcoming run times for a five-field cron expr
 
 usage:
   cronnext <expression> [flags]
+  cronnext - [flags]     read one expression per line from stdin
 
 flags:
   --count N     run times per expression (default 5)
@@ -66,6 +67,12 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	w := bufio.NewWriter(out)
 	defer w.Flush()
 	for _, expr := range exprs {
+		if expr == "-" {
+			if err := scanExpressions(in, w, start, *count); err != nil {
+				return err
+			}
+			continue
+		}
 		sched, err := ParseSchedule(expr)
 		if err != nil {
 			return err
@@ -99,6 +106,23 @@ func splitArgs(args []string) (opts, rest []string) {
 		}
 	}
 	return opts, rest
+}
+
+// scanExpressions reads one expression per line, skipping blanks and comments.
+func scanExpressions(r io.Reader, w io.Writer, start time.Time, count int) error {
+	scanner := bufio.NewScanner(r)
+	for line := 1; scanner.Scan(); line++ {
+		expr := strings.TrimSpace(scanner.Text())
+		if expr == "" || strings.HasPrefix(expr, "#") {
+			continue
+		}
+		sched, err := ParseSchedule(expr)
+		if err != nil {
+			return fmt.Errorf("stdin line %d: %w", line, err)
+		}
+		printRuns(w, sched, start, count)
+	}
+	return scanner.Err()
 }
 
 // printRuns writes one RFC3339 timestamp per line.
